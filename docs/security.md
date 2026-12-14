@@ -4,7 +4,7 @@ Shiori's input is **untrusted**: README files, chat output, pasted text, files o
 origin. Its output goes to a terminal, which interprets escape sequences. The two big risks
 are therefore (1) the input smuggling terminal control into the output and (2) the input
 exhausting time or memory. The table below is the design; the
-[Status in v0.1.0](#status-in-v010) section says which defenses exist today and how they are
+[Status in v0.2.0](#status-in-v020) section says which defenses exist today and how they are
 verified.
 
 ## Threat model
@@ -40,9 +40,9 @@ verified.
 - Hardening is a milestone, not a final step: fuzzing, ASan / UBSan soak, pathological-input
   timing tests (M3, see [milestones.md](milestones.md)), but the sanitizer ships with M0.
 
-## Status in v0.1.0
+## Status in v0.2.0
 
-Implemented and verified in M0 (the tests named are CTest executables, see
+Implemented and verified in M0 and M1 (the tests named are CTest executables, see
 [development.md](development.md)):
 
 | Defense | Where | Verified by |
@@ -54,11 +54,17 @@ Implemented and verified in M0 (the tests named are CTest executables, see
 | Input size, line count and output size caps; nesting depth cap; backtick-run cap | `include/shiori/shiori.h` | `api_cases`, `inline_cases`, `hostile_cases` |
 | Bounded internal allocation, every failure reported as `SHIORI_ERR_NOMEM`, nothing leaked | `src/shiori_mem.c` | `mem_cases` (failure injection at every allocation) |
 | Linear-time handling of delimiter runs, backtick runs and very long words | `src/shiori_inline.c`, `src/shiori_wrap.c` | `hostile_cases`, `wrap_cases` (1 MiB inputs run under sanitizers) |
-| ASan + UBSan clean over all unit tests and 600000 fuzz iterations | - | the sanitizer build in [development.md](development.md#standalone-mode) |
+| Link text and link targets never carry raw control or escape bytes: both come from the sanitized text (ESC, C0, C1 and DEL are already U+FFFD), link text is emitted through the same styled-run writer as all text, and the target shown by `SHIORI_LINK_LIST` is ordinary text | `src/shiori_inline.c`, `src/shiori_link.c` | `link_cases`, `doc_cases`, `hostile_cases` (escape sequences inside link text, targets, autolinks, image alt text and fence info strings), `shiori_fuzz` |
+| OSC 8 is off by default; when on, only `http://`, `https://` and `mailto:` targets (case-insensitive, with content) become hyperlinks; the URL in the sequence is percent-encoded (every non-printable-ASCII byte, `"<>\^`{|}` and a bad `%`) and capped at `SHIORI_MAX_URL_LEN`, so it cannot contain ESC, BEL, ST, NUL or whitespace; every hyperlink is closed and reopened per output line | `src/shiori_link.c`, `src/shiori_wrap.c` | `link_cases` (scheme table, encoding, per-line closing), `tests/check_output.h` (`out_check_osc` accepts exactly this form and nothing else), `hostile_cases` and `shiori_fuzz` with the flag on |
+| Link, image and autolink scanning is bounded: destination and title at most `SHIORI_MAX_URL_LEN`, parentheses nested at most 32 deep, autolink scans capped; a failed attempt consumes its opener and deactivates earlier link openers in O(1) (bracket floor), delimiter runs are cut after a link | `src/shiori_link.c`, `src/shiori_inline.c` | `hostile_cases` (`[a](`, `[a](<`, `![[a](`, `<a`, `](`, `((((`, huge destinations and titles, 1 MiB inputs) |
+| Block nesting is capped at `SHIORI_MAX_BLOCK_DEPTH` (16 quotes and items): deeper markers are text; the parser and the flow use explicit stacks of that size and never recurse; at most `SHIORI_MAX_BLOCKS` records; fences and indented code do not interpret their content | `src/shiori_block.c`, `src/shiori_flow.c` | `list_cases`, `quote_cases`, `code_cases`, `hostile_cases` (deep quote / list towers, indent ladders, alternating `> ` / `- `, record cap) |
+| Margins never overflow the width: when a block's margin would leave fewer than `SHIORI_MIN_WIDTH` columns it is dropped | `src/shiori_flow.c` | `list_cases`, `quote_cases`, `code_cases`, every width in `hostile_cases` |
+| The structure API copies everything it exposes, frees completely on close, reports `SHIORI_ERR_NOMEM` / `SHIORI_ERR_TOO_LONG` without leaks and never exposes control bytes in heading text, link text or link targets | `src/shiori_doc.c` | `doc_cases`, `mem_cases` (failure at every allocation of `shiori_doc_open`), `shiori_fuzz` |
+| ASan + UBSan clean over all unit tests and 400000 fuzz iterations | - | the sanitizer build in [development.md](development.md#standalone-mode) |
 
-Not applicable yet (no such feature exists in v0.1.0): OSC 8 hyperlinks and URL validation (M1),
-table caps (M2), the highlight hook (M2). The formal M3 deliverables (fixed-seed fuzz smoke in
-CTest by default, scaling tests, API freeze review) remain open.
+Not applicable yet (no such feature exists in v0.2.0): table caps (M2), the highlight hook (M2).
+The formal M3 deliverables (fixed-seed fuzz smoke in CTest by default, scaling tests, API freeze
+review) remain open.
 
 ## Reporting
 

@@ -41,7 +41,7 @@ static void unmatched_or_space_flanked_delimiters_stay_literal(void)
     CHECK_STR(R("*a", 80), "*a");
     CHECK_STR(R("a*", 80), "a*");
     CHECK_STR(R("**a", 80), "**a");
-    CHECK_STR(R("* a *", 80), "* a *");
+    CHECK_STR(R("x * a *", 80), "x * a *");
     CHECK_STR(R("a * b", 80), "a * b");
     CHECK_STR(R("_ a _", 80), "_ a _");
 }
@@ -182,8 +182,8 @@ static void nesting_depth_cap_degrades_to_literal_delimiters(void)
 static void unsupported_inline_constructs_stay_literal(void)
 {
     CHECK_STR(R("<b>x</b>", 80), "<b>x</b>");
-    CHECK_STR(R("[link](http://x.y)", 80), "[link](http://x.y)");
-    CHECK_STR(R("![img](u.png)", 80), "![img](u.png)");
+    CHECK_STR(R("[link]", 80), "[link]");
+    CHECK_STR(R("[link][ref]", 80), "[link][ref]");
     CHECK_STR(R("&amp; &lt;", 80), "&amp; &lt;");
 }
 

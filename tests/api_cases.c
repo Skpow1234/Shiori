@@ -166,7 +166,15 @@ static void color_level_and_flags_are_validated(void)
     CHECK_INT(shiori_render(buf, sizeof buf, "x", 1, &o), SHIORI_ERR_ARG);
     o.color_level = IRODORI_COLOR_NONE;
     CHECK_INT(shiori_render(buf, sizeof buf, "x", 1, &o), 1);
-    o.flags = 1u;
+    o.flags = SHIORI_OSC8;
+    CHECK_INT(shiori_render(buf, sizeof buf, "x", 1, &o), 1);
+    o.flags = SHIORI_LINK_LIST;
+    CHECK_INT(shiori_render(buf, sizeof buf, "x", 1, &o), 1);
+    o.flags = SHIORI_OSC8 | SHIORI_LINK_LIST;
+    CHECK_INT(shiori_render(buf, sizeof buf, "x", 1, &o), 1);
+    o.flags = 0x04u; /* reserved for a later milestone */
+    CHECK_INT(shiori_render(buf, sizeof buf, "x", 1, &o), SHIORI_ERR_ARG);
+    o.flags = 0x08u;
     CHECK_INT(shiori_render(buf, sizeof buf, "x", 1, &o), SHIORI_ERR_ARG);
     o.flags = 0x80000000u;
     CHECK_INT(shiori_render(buf, sizeof buf, "x", 1, &o), SHIORI_ERR_ARG);

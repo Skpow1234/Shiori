@@ -1,6 +1,6 @@
 # Shiori - Local development
 
-How to build, test and run Shiori locally. The M0 library (v0.1.0) is implemented: the commands
+How to build, test and run Shiori locally. The library through M1 (v0.2.0) is implemented: the commands
 below build it, run its tests and try the example. See [architecture.md](architecture.md) for
 the layout.
 
@@ -146,7 +146,7 @@ from the pinned Irodori tag; Irodori is pure (no I/O, no runtime), so the unit t
 
 | CTest label | What it covers | Needs |
 |-------------|----------------|-------|
-| `unit` | M0 (implemented, 10 executables): `api_cases`, `sanitize_cases`, `paragraph_cases`, `heading_cases`, `inline_cases`, `wrap_cases`, `theme_cases`, `golden_render` (none / 16 / 256 / truecolor), `hostile_cases` (table-driven hostile corpus, limits, pathological inputs) and `mem_cases` (allocation-failure injection). Planned: list, quote, code, rule, link and document-structure cases (M1); table, strikethrough, task-list, theme and highlight-hook cases and the conformance run (M2); the rest of M3 | No terminal, no network at run time; real Irodori (fetched) |
+| `unit` | M0 and M1 (implemented, 16 executables): `api_cases`, `sanitize_cases`, `paragraph_cases`, `heading_cases`, `inline_cases`, `wrap_cases`, `theme_cases`, `list_cases`, `quote_cases`, `code_cases`, `rule_cases`, `link_cases` (inline links, autolinks, images, OSC 8, link list, limits, hostile targets), `doc_cases` (structure API: lines, outline, link table, ownership, limits), `golden_render` (none / 16 / 256 / truecolor, every element, line offsets checked against the rendered text), `hostile_cases` (table-driven hostile corpus, limits, pathological inputs, with and without `SHIORI_OSC8` / `SHIORI_LINK_LIST`) and `mem_cases` (allocation-failure injection, including `shiori_doc_open`). Planned: table, strikethrough, task-list, theme and highlight-hook cases and the conformance run (M2); the rest of M3 | No terminal, no network at run time; real Irodori (fetched) |
 | `fuzz` | Opt-in (`-DSHIORI_BUILD_FUZZ=ON`): deterministic mutation fuzzer over the render path with the output validator (`tests/check_output.h`: only SGR escapes, valid UTF-8, no control / bidi characters, lines self-contained and within the width) | Same as `unit` |
 | `integration` | None planned. There is no upstream behavior to integrate with. A manual check of `examples/render_file.c` in a real terminal is not a CTest test | - |
 
@@ -162,7 +162,7 @@ tests are written to make ASan report any over-read or overflow.
 podman run --rm -v "${PWD}:/work/Shiori" -w /work/Shiori shiori-dev bash -c "cmake -S . -B /tmp/b-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSHIORI_WARNINGS_AS_ERRORS=ON -DSHIORI_BUILD_FUZZ=ON -DCMAKE_C_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer' && cmake --build /tmp/b-asan && ctest --test-dir /tmp/b-asan --output-on-failure"
 ```
 
-The hostile-input set is slow under sanitizers (about half a minute); that is expected.
+The hostile-input set is slow under sanitizers (about two minutes); that is expected.
 
 **Fuzz runs:** `shiori_fuzz` (label `fuzz`, built only with `-DSHIORI_BUILD_FUZZ=ON`) is
 deterministic: a fixed seed and a small iteration count by default. Longer runs use environment
@@ -175,11 +175,12 @@ podman run --rm -v "${PWD}:/work/Shiori" -w /work/Shiori shiori-dev bash -c "cma
 A failing run prints the iteration number and the validator's reason; running again with the
 same `SHIORI_FUZZ_SEED` and `SHIORI_FUZZ_ITERATIONS` reproduces it exactly.
 
-**Try the example:** `render_file FILE|- [WIDTH] [none|16|256|true]` reads a Markdown file (or
-stdin) and prints the rendering:
+**Try the example:** `render_file FILE|- [WIDTH] [none|16|256|true] [osc8,list]` reads a Markdown
+file (or stdin) and prints the rendering (the last argument turns on `SHIORI_OSC8` and / or
+`SHIORI_LINK_LIST`):
 
 ```powershell
-podman run --rm -v "${PWD}:/work/Shiori" -w /work/Shiori shiori-dev bash -c "cmake -S . -B /tmp/b -G Ninja >/dev/null && cmake --build /tmp/b --target render_file >/dev/null && printf '# Title\n\nSome *emphasis*, **strong** and some words that wrap.\n' | /tmp/b/render_file - 24 16"
+podman run --rm -v "${PWD}:/work/Shiori" -w /work/Shiori shiori-dev bash -c "cmake -S . -B /tmp/b -G Ninja >/dev/null && cmake --build /tmp/b --target render_file >/dev/null && printf '# Title\n\nSome *emphasis*, **strong**, a [link](http://x.y) and words that wrap.\n\n- one\n  - two\n\n> quote\n' | /tmp/b/render_file - 24 16 list"
 ```
 
 **Fakes:** none. There is no upstream behavior to replace, so `tests/fakes/` does not exist.

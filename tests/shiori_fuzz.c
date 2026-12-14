@@ -29,12 +29,16 @@ static const char *const corpus[] = {
     "Setext\n======\n\ntext\n---\n\n###### six ######\n",
     "***bold italic*** _a_b_ __x__ *a **b** c* `` `x` `` \\*escaped\\* \\\n",
     "- item\n- item\n\n1. one\n2. two\n\n> quote\n> more\n\n```\ncode\n```\n---\n",
+    "- a [link](http://x/y \"t\") <https://z> ![img](p.png)\n  - nested *em*\n    1. deep\n    2. deeper\n\n"
+    "10. ten\n11. eleven\n\n> quote [q](mailto:a@b.c)\n> > nested\nlazy\n\n- loose\n\n  para\n- item\n",
+    "```c info\n#  not a heading\n*x* [y](z)\n```\n\n    indented code\n\n~~~~\nx\n~~~\n~~~~\n\n***\n- - -\n___\n\n"
+    "# [h](http://h) **b**\n\n[a](<b c>) [d](e(f)) [g](h \"i\") <a:b> <u@h> [x](javascript:y) \\[no](l)\n",
     "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E \xF0\x9F\x98\x80 e\xCC\x81 \xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9 "
     "\xF0\x9F\x87\xAF\xF0\x9F\x87\xB5 *\xE2\x80\x9Cq\xE2\x80\x9D*",
     "\x1b[31mred\x1b[0m \x1b]0;t\x07 \xC2\x9B" "2J \x9b" "31m \r\n\t tab \x7f del \xE2\x80\xAE rlo",
 };
 
-static const char interesting[] = "*_`\\#=-> \n\t[]()!<&1.~|";
+static const char interesting[] = "*_`\\#=-> \n\t[]()!<&1.~|:/@\"+";
 
 static size_t mutate(char *buf, size_t len)
 {
@@ -122,6 +126,59 @@ static unsigned long env_number(const char *name, unsigned long fallback)
     return strtoul(v, NULL, 10);
 }
 
+/* The document API must agree with shiori_render and with itself. */
+static void check_doc(const char *md, size_t len, const ShioriOptions *o, const char *expect,
+                      size_t expect_len, unsigned long iter)
+{
+    ShioriDoc *d = NULL;
+    size_t k;
+    size_t lines;
+    size_t want_lines = 0;
+    size_t tl = 0;
+    int rc = shiori_doc_open(&d, md, len, o);
+
+    if (rc == SHIORI_ERR_TOO_LONG) {
+        return; /* more headings or links than the document cap */
+    }
+    if (rc != 0 || d == NULL) {
+        T_FAIL("iteration %lu: shiori_doc_open failed with %d", iter, rc);
+        return;
+    }
+    CHECK(strcmp(shiori_doc_text(d, &tl), expect) == 0);
+    CHECK_INT(tl, expect_len);
+    if (expect_len > 0u) {
+        want_lines = 1u;
+        for (k = 0; k < expect_len; k++) {
+            if (expect[k] == '\n') {
+                want_lines++;
+            }
+        }
+    }
+    lines = shiori_doc_line_count(d);
+    CHECK_INT(lines, want_lines);
+    for (k = 0; k < shiori_doc_heading_count(d); k++) {
+        const ShioriHeading *h = shiori_doc_heading(d, k);
+
+        CHECK(h != NULL && h->line < lines && h->level >= 1 && h->level <= 6);
+        CHECK(h != NULL && strlen(h->text) == h->text_len);
+        CHECK(h != NULL && strchr(h->text, 0x1B) == NULL);
+    }
+    for (k = 0; k < shiori_doc_link_count(d); k++) {
+        const ShioriLink *l = shiori_doc_link(d, k);
+        const char *s;
+
+        CHECK(l != NULL && (l->line < lines || lines == 0u));
+        CHECK(l != NULL && strlen(l->text) == l->text_len && strlen(l->url) == l->url_len);
+        for (s = l != NULL ? l->url : ""; *s != '\0'; s++) {
+            if ((unsigned char)*s < 0x20u || *s == 0x7F) {
+                T_FAIL("iteration %lu: control byte in a link target", iter);
+                break;
+            }
+        }
+    }
+    shiori_doc_close(d);
+}
+
 static void fuzz_render(const char *md, size_t len, unsigned long iter)
 {
     ShioriOptions o = shiori_options_default();
@@ -132,6 +189,7 @@ static void fuzz_render(const char *md, size_t len, unsigned long iter)
 
     o.width = 2 + (int)(rnd() % 100u);
     o.color_level = (irodori_color_level)(rnd() % 4u);
+    o.flags = rnd() % 4u;
     need = shiori_render(NULL, 0, md, len, &o);
     if (need < 0) {
         T_FAIL("iteration %lu: size query failed with %d", iter, need);
@@ -142,10 +200,11 @@ static void fuzz_render(const char *md, size_t len, unsigned long iter)
     }
     rc = shiori_render(out, sizeof out, md, len, &o);
     CHECK_INT(rc, need);
-    why = out_check(out, (size_t)rc, o.width);
+    why = out_check_osc(out, (size_t)rc, o.width, (o.flags & SHIORI_OSC8) != 0u);
     if (why != NULL) {
         T_FAIL("iteration %lu (width %d, level %d): %s", iter, o.width, (int)o.color_level, why);
     }
+    check_doc(md, len, &o, out, (size_t)rc, iter);
     if (need > 0) {
         char small[8];
         size_t cap = 1u + (size_t)(rnd() % 7u);

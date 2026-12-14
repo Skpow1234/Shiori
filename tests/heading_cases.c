@@ -77,7 +77,7 @@ static void non_underlines_do_not_make_setext_headings(void)
 {
     CHECK_STR(R("===", 80), "===");
     CHECK_STR(R("Foo\n= =", 80), "Foo = =");
-    CHECK_STR(R("text\n- - -", 80), "text\n- - -");
+    CHECK_STR(R("text\n- - -", 6), "text\n\n\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80");
     CHECK_STR(R("Foo\n=== x", 80), "Foo === x");
 }
 
@@ -97,7 +97,7 @@ static void heading_wraps_without_indent_and_closes_style_per_line(void)
 static void up_to_three_spaces_of_indent_are_allowed(void)
 {
     CHECK_STR(RM("   # x", 80), "[4]x[/]");
-    CHECK_STR(RM("    # x", 80), "# x"); /* four spaces: not a heading (paragraph text) */
+    CHECK_STR(RM("    # x", 80), "  # x"); /* four spaces: not a heading (an indented code block) */
 }
 
 static void headings_interrupt_paragraphs_and_get_empty_lines(void)

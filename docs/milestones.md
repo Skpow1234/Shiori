@@ -11,7 +11,7 @@
 
 v1.0.0 = success metrics met and contract declared stable (see [contract.md](contract.md)).
 
-M0 is implemented and ticked below; M1 and later are unchecked: nothing of them is implemented. A box may only be ticked once its
+M0 and M1 are implemented and ticked below; M2 and later are unchecked: nothing of them is implemented. A box may only be ticked once its
 feature has its 5 unit tests and they pass (see `CONTRIBUTING.md`).
 
 ### M0 — Paragraphs, emphasis, headings, wrap (release: v0.1.0)
@@ -39,17 +39,19 @@ feature has its 5 unit tests and they pass (see `CONTRIBUTING.md`).
 **Goal:** Cover the common README blocks and links, and expose the structure a reader application needs.
 
 **Deliverables:**
-- [ ] Lists: unordered, ordered, nested, with hanging indents
-- [ ] Block quotes (nested) with a quote bar and hanging indent
-- [ ] Fenced and indented code blocks (no wrapping, clipped or continued per policy), info string kept
-- [ ] Horizontal rules (sized to `width`)
-- [ ] Links: inline links and autolinks as text, optional OSC 8 hyperlinks (`SHIORI_OSC8`, scheme allowlist), link list mode (`SHIORI_LINK_LIST`); images as alt text
-- [ ] Structure API: heading outline / TOC with rendered line offsets, link table, render-to-lines (array of line offsets for viewport scrolling)
-- [ ] Goldens for every new element at each color level; line offsets verified against the rendered text
+- [x] Lists: unordered, ordered, nested, with hanging indents
+- [x] Block quotes (nested) with a quote bar and hanging indent
+- [x] Fenced and indented code blocks (no wrapping, clipped or continued per policy), info string kept
+- [x] Horizontal rules (sized to `width`)
+- [x] Links: inline links and autolinks as text, optional OSC 8 hyperlinks (`SHIORI_OSC8`, scheme allowlist), link list mode (`SHIORI_LINK_LIST`); images as alt text
+- [x] Structure API: heading outline / TOC with rendered line offsets, link table, render-to-lines (array of line offsets for viewport scrolling)
+- [x] Goldens for every new element at each color level; line offsets verified against the rendered text
 
 **Verify:** `ctest -L unit` passes (list, quote, code, rule, link, doc cases, goldens); the outline's line offsets point at the heading lines in the rendered output; OSC 8 output contains only validated URLs.
 
-**Requires:** Irodori >= v0.2.0.
+**Requires:** Irodori >= v0.2.0; pinned to v0.3.0 by default.
+
+**Verified (2026-12-14):** 229 unit cases in 16 CTest executables (`api_cases` 17, `sanitize_cases` 17, `paragraph_cases` 16, `heading_cases` 14, `inline_cases` 17, `wrap_cases` 16, `theme_cases` 8, `list_cases` 15, `quote_cases` 10, `code_cases` 14, `rule_cases` 9, `link_cases` 17, `doc_cases` 19, `golden_render` 17, `hostile_cases` 12, `mem_cases` 11; 99 of them new in M1) pass with the real Irodori v0.3.0 on Linux gcc 15 in Podman (Debug `-Werror`, Release `-Werror` with `-D_FORTIFY_SOURCE=2 -O2`, and ASan + UBSan with the opt-in fuzzer, 400000 extra fuzz iterations) and with MinGW-w64 gcc on native Windows (Release, `-Werror`). The outline's line offsets are checked against the rendered text in `golden_render` and `doc_cases`. Not run yet: the MSVC build and the GitHub Actions workflow (the CI job is their first run).
 
 ### M2 — GFM, themes, highlight hook (release: v0.3.0)
 **Goal:** Add the GFM extensions, make styling configurable and measure conformance.

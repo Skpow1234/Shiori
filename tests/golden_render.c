@@ -133,6 +133,159 @@ static void wide_characters_in_a_styled_span_wrap_per_line(void)
                  E "1m" "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E" RESET);
 }
 
+#define BUL "\xE2\x80\xA2"
+#define BUL1 "\xE2\x97\xA6"
+#define BAR "\xE2\x94\x82"
+#define RUL "\xE2\x94\x80"
+
+static void lists_at_every_level(void)
+{
+    check_levels("- bullet *em*\n  - nested\n\n3. c\n4. d", 20,
+                 BUL " bullet em\n  " BUL1 " nested\n\n3. c\n4. d",
+                 E "33m" BUL RESET " bullet " E "3m" "em" RESET "\n  " E "33m" BUL1 RESET " nested\n\n"
+                 E "33m" "3." RESET " c\n" E "33m" "4." RESET " d",
+                 E "38;5;149m" BUL RESET " bullet " E "3m" "em" RESET "\n  " E "38;5;149m" BUL1 RESET
+                 " nested\n\n" E "38;5;149m" "3." RESET " c\n" E "38;5;149m" "4." RESET " d",
+                 E "38;2;175;215;95m" BUL RESET " bullet " E "3m" "em" RESET "\n  "
+                 E "38;2;175;215;95m" BUL1 RESET " nested\n\n"
+                 E "38;2;175;215;95m" "3." RESET " c\n" E "38;2;175;215;95m" "4." RESET " d");
+}
+
+static void quotes_at_every_level(void)
+{
+    check_levels("> quote *em*\n> > nested", 20,
+                 BAR " quote em\n" BAR "\n" BAR " " BAR " nested",
+                 E "90m" BAR RESET " quote " E "3m" "em" RESET "\n" E "90m" BAR RESET "\n"
+                 E "90m" BAR RESET " " E "90m" BAR RESET " nested",
+                 E "38;5;67m" BAR RESET " quote " E "3m" "em" RESET "\n" E "38;5;67m" BAR RESET "\n"
+                 E "38;5;67m" BAR RESET " " E "38;5;67m" BAR RESET " nested",
+                 E "38;2;95;135;175m" BAR RESET " quote " E "3m" "em" RESET "\n"
+                 E "38;2;95;135;175m" BAR RESET "\n"
+                 E "38;2;95;135;175m" BAR RESET " " E "38;2;95;135;175m" BAR RESET " nested");
+}
+
+static void code_blocks_at_every_level(void)
+{
+    check_levels("```c\nint x;\n```\n\n    indented", 20,
+                 "  int x;\n\n  indented",
+                 "  " E "37;40m" "int x;" RESET "\n\n  " E "37;40m" "indented" RESET,
+                 "  " E "38;5;187;48;5;235m" "int x;" RESET "\n\n  "
+                 E "38;5;187;48;5;235m" "indented" RESET,
+                 "  " E "38;2;215;215;175;48;2;38;38;38m" "int x;" RESET "\n\n  "
+                 E "38;2;215;215;175;48;2;38;38;38m" "indented" RESET);
+}
+
+static void rules_at_every_level(void)
+{
+    check_levels("a\n\n---", 8,
+                 "a\n\n" RUL RUL RUL RUL RUL RUL RUL RUL,
+                 "a\n\n" E "90m" RUL RUL RUL RUL RUL RUL RUL RUL RESET,
+                 "a\n\n" E "38;5;243m" RUL RUL RUL RUL RUL RUL RUL RUL RESET,
+                 "a\n\n" E "38;2;118;118;118m" RUL RUL RUL RUL RUL RUL RUL RUL RESET);
+}
+
+static void links_at_every_level(void)
+{
+    check_levels("[a](http://x) <https://y>", 40,
+                 "a https://y",
+                 E "4;94m" "a" RESET " " E "4;94m" "https://y" RESET,
+                 E "4;38;5;75m" "a" RESET " " E "4;38;5;75m" "https://y" RESET,
+                 E "4;38;2;95;175;255m" "a" RESET " " E "4;38;2;95;175;255m" "https://y" RESET);
+}
+
+#define OSC_OPEN "\x1b]8;;http://x\x1b\\"
+#define OSC_CLOSE "\x1b]8;;\x1b\\"
+
+static void osc8_and_link_list_at_every_level(void)
+{
+    const char *exp[4];
+    int lv;
+
+    exp[0] = OSC_OPEN "a" OSC_CLOSE " (http://x) b";
+    exp[1] = OSC_OPEN E "4;94m" "a" RESET OSC_CLOSE E "2;90m" " (http://x)" RESET " b";
+    exp[2] = OSC_OPEN E "4;38;5;75m" "a" RESET OSC_CLOSE E "2;38;5;245m" " (http://x)" RESET " b";
+    exp[3] = OSC_OPEN E "4;38;2;95;175;255m" "a" RESET OSC_CLOSE
+             E "2;38;2;138;138;138m" " (http://x)" RESET " b";
+    for (lv = 0; lv < 4; lv++) {
+        const char *out = RF("[a](http://x) b", 40, (irodori_color_level)lv,
+                             SHIORI_OSC8 | SHIORI_LINK_LIST);
+
+        CHECK_STR(out, exp[lv]);
+        CHECK(out_check_osc(out, strlen(out), 40, 1) == NULL);
+    }
+}
+
+/* Remove SGR sequences from line[0..n) into out. */
+static void strip_sgr(const char *line, size_t n, char *out)
+{
+    size_t i;
+    size_t k = 0;
+
+    for (i = 0; i < n; i++) {
+        if (line[i] == '\x1b' && i + 1u < n && line[i + 1u] == '[') {
+            while (i < n && line[i] != 'm') {
+                i++;
+            }
+        } else {
+            out[k++] = line[i];
+        }
+    }
+    out[k] = '\0';
+}
+
+static void outline_line_offsets_match_the_rendered_text_at_every_level(void)
+{
+    const char *md = "# Alpha *one*\n\npara [x](http://x) text\n\n- item\n\n> ## Beta\n\nlast words here\n\n"
+                     "Gamma\n=====\n";
+    static const char *const want[] = {"Alpha one", "Beta", "Gamma"};
+    int lv;
+
+    for (lv = 0; lv < 4; lv++) {
+        ShioriOptions o = shiori_options_default();
+        ShioriDoc *d = NULL;
+        size_t i;
+
+        o.width = 12;
+        o.color_level = (irodori_color_level)lv;
+        CHECK_INT(shiori_doc_open(&d, md, strlen(md), &o), 0);
+        CHECK_INT(shiori_doc_heading_count(d), 3);
+        for (i = 0; i < shiori_doc_heading_count(d); i++) {
+            const ShioriHeading *h = shiori_doc_heading(d, i);
+            size_t n = 0;
+            const char *line;
+            char plain[256];
+
+            CHECK(h != NULL);
+            if (h == NULL) {
+                continue;
+            }
+            CHECK_STR(h->text, want[i]);
+            line = shiori_doc_line(d, h->line, &n);
+            CHECK(line != NULL);
+            if (line != NULL) {
+                strip_sgr(line, n, plain);
+                /* the first rendered line of the heading holds its first word */
+                CHECK(strstr(plain, i == 0u ? "Alpha" : i == 1u ? "Beta" : "Gamma") != NULL);
+            }
+        }
+        CHECK_INT(shiori_doc_link_count(d), 1);
+        {
+            const ShioriLink *l = shiori_doc_link(d, 0);
+            size_t n = 0;
+            const char *line = shiori_doc_line(d, l->line, &n);
+            char plain[256];
+
+            CHECK(line != NULL);
+            if (line != NULL) {
+                strip_sgr(line, n, plain);
+                CHECK(strstr(plain, "x") != NULL);
+                CHECK_STR(l->text, "x");
+            }
+        }
+        shiori_doc_close(d);
+    }
+}
+
 static void every_golden_line_stands_on_its_own(void)
 {
     int lv;
@@ -166,6 +319,13 @@ int main(void)
     RUN(wrapped_heading_closes_its_style_on_every_line);
     RUN(heading_with_emphasis_overlay_at_every_level);
     RUN(wide_characters_in_a_styled_span_wrap_per_line);
+    RUN(lists_at_every_level);
+    RUN(quotes_at_every_level);
+    RUN(code_blocks_at_every_level);
+    RUN(rules_at_every_level);
+    RUN(links_at_every_level);
+    RUN(osc8_and_link_list_at_every_level);
+    RUN(outline_line_offsets_match_the_rendered_text_at_every_level);
     RUN(every_golden_line_stands_on_its_own);
     return t_finish();
 }

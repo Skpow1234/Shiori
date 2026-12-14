@@ -5,12 +5,15 @@ Markdown-to-terminal rendering library for the Chakai Stack. C17 static library.
 
 Requires: Irodori >= v0.3.0 (M0 and M1 alone: >= v0.2.0).
 
-**Status: v0.1.0 (M0), experimental.** Provides `shiori_render`, which turns a Markdown subset
-(paragraphs, headings, emphasis, strong, code spans, breaks, escapes) into styled, width-correct,
-wrapped terminal text (an ANSI string written to a caller buffer). Lists, quotes, code blocks,
-links and tables come in later milestones and are shown as literal text for now. Planned: a
-document-structure API (heading outline, link table, rendered line
-offsets) lets a reader application scroll and jump. Untrusted Markdown never injects
+**Status: v0.2.0 (M1), experimental.** `shiori_render` turns a Markdown subset (paragraphs, ATX and
+setext headings, emphasis, strong, code spans, breaks, escapes, lists, block quotes, fenced and
+indented code blocks, thematic breaks, links, autolinks and images as alt text) into styled,
+width-correct, wrapped terminal text (an ANSI string written to a caller buffer). Optional
+OSC 8 hyperlinks (`SHIORI_OSC8`, strict scheme allowlist) and a link list mode
+(`SHIORI_LINK_LIST`). The document-structure API (`shiori_doc_open` and friends) returns the
+rendered lines, the heading outline with line indexes and the link table, so a reader
+application can scroll and jump. Tables, strikethrough, task lists, themes and the highlight
+hook come in M2 and are shown as literal text for now. Untrusted Markdown never injects
 terminal escapes (see [docs/security.md](docs/security.md); API contract:
 [docs/contract.md](docs/contract.md)).
 
@@ -63,7 +66,7 @@ Use it from CMake:
 
 ```cmake
 include(FetchContent)
-FetchContent_Declare(shiori GIT_REPOSITORY https://github.com/Skpow1234/Shiori.git GIT_TAG v0.1.0)
+FetchContent_Declare(shiori GIT_REPOSITORY https://github.com/Skpow1234/Shiori.git GIT_TAG v0.2.0)
 FetchContent_MakeAvailable(shiori)
 target_link_libraries(app PRIVATE Shiori::shiori)
 ```
@@ -83,5 +86,28 @@ int n = shiori_render(out, sizeof out, md, strlen(md), &o);
 if (n >= 0) { puts(out); } /* n < 0: a shiori_status error; out[0] is '\0' */
 ```
 
-Try the demo (`render_file FILE|- [WIDTH] [none|16|256|true]`) and the other commands (native Windows,
+Structure for a viewer (outline, link table, lines; see [docs/contract.md](docs/contract.md#document-structure-for-readers)
+for the ownership rules):
+
+```c
+ShioriDoc *doc = NULL;
+
+if (shiori_doc_open(&doc, md, strlen(md), &o) == 0) {
+    size_t i;
+
+    for (i = 0; i < shiori_doc_heading_count(doc); i++) {
+        const ShioriHeading *h = shiori_doc_heading(doc, i); /* level, line, text */
+        printf("%*s%s (line %zu)\n", (h->level - 1) * 2, "", h->text, h->line);
+    }
+    for (i = 0; i < shiori_doc_line_count(doc); i++) {
+        size_t len;
+        const char *line = shiori_doc_line(doc, i, &len);     /* not NUL-terminated */
+        fwrite(line, 1, len, stdout);
+        fputc('\n', stdout);
+    }
+    shiori_doc_close(doc);                                    /* frees everything above */
+}
+```
+
+Try the demo (`render_file FILE|- [WIDTH] [none|16|256|true] [osc8,list]`) and the other commands (native Windows,
 sanitizers, fuzzing): [docs/development.md](docs/development.md).

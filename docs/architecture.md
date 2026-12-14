@@ -1,7 +1,7 @@
 # Shiori - Architecture
 
-The M0 parts (v0.1.0) are implemented. Items marked M1 / M2 / M3 below are the plan the later
-milestones build towards.
+The M0 (v0.1.0) and M1 (v0.2.0) parts are implemented. Items marked M2 / M3 below are the plan the
+later milestones build towards.
 
 ## Suggested layout
 
@@ -13,18 +13,20 @@ shiori/
     shiori_mem.c             (M0: the single allocation seam; tests replace it to inject failures)
     shiori_buf.c             (M0: growable buffer with a hard limit)
     shiori_sanitize.c        (M0: UTF-8 validation, control / escape / bidi neutralization, Unicode classes)
-    shiori_block.c           (M0: block structure: paragraphs, headings; M1: lists, quotes, code, rules)
-    shiori_inline.c          (M0: emphasis, strong, code spans, breaks, escapes; M1: links, images as alt text)
-    shiori_wrap.c            (M0: layout: word wrap, styled runs, per-line self-contained styles; uses irodori_width / irodori_truncate / irodori_render)
-    shiori_render.c          (M0: shiori_render and the default options)
+    shiori_block.c           (M0: paragraphs, headings; M1: lists, quotes, fenced / indented code, rules; produces a flat list of block records)
+    shiori_flow.c            (M1: walks the block records, builds margins, spacing, tight / loose lists, collects the outline)
+    shiori_inline.c          (M0: emphasis, strong, code spans, breaks, escapes; M1: links, images as alt text, autolinks)
+    shiori_link.c            (M1: bounded link destination / title / autolink scanners, OSC 8 URL validation and encoding)
+    shiori_wrap.c            (M0: layout: word wrap, styled runs, per-line self-contained styles; M1: margins, verbatim lines, rules, OSC 8; uses irodori_width / irodori_truncate / irodori_render)
+    shiori_render.c          (M0: shiori_render and the default options; M1: the render core shared with shiori_doc_open)
     shiori_theme.c           (M0: default and plain themes, style composition; M2: public themes)
-    shiori_doc.c             (M1: document structure: outline, link table, line offsets)
+    shiori_doc.c             (M1: ShioriDoc: rendered lines, outline, link table; the collector the layout fills)
     shiori_table.c           (M2: GFM tables via irodori_join_h / irodori_fit)
     shiori_highlight.c       (M2: highlight callback hook plumbing)
   cmake/Dependencies.cmake   (Irodori fetched by tag, IRODORI_TAG)
   tests/
     test_util.h              (tiny assert helper)
-    check_output.h           (M0: output validator: only SGR, valid UTF-8, lines self-contained and within the width)
+    check_output.h           (M0: output validator: only SGR, valid UTF-8, lines self-contained and within the width; M1: also exactly the OSC 8 form Shiori emits)
     api_cases.c, sanitize_cases.c, paragraph_cases.c, heading_cases.c,
     inline_cases.c, wrap_cases.c, theme_cases.c   (M0)
     golden_render.c          (M0 onward: goldens at every color level)
@@ -33,7 +35,7 @@ shiori/
     shiori_fuzz.c            (M0: opt-in mutation fuzzer, -DSHIORI_BUILD_FUZZ=ON)
     list_cases.c, quote_cases.c, code_cases.c, rule_cases.c, link_cases.c   (M1)
     doc_cases.c              (M1: outline, link table, line offsets)
-    table_cases.c, strike_cases.c, task_cases.c, theme_cases.c, highlight_cases.c   (M2)
+    table_cases.c, strike_cases.c, task_cases.c, highlight_cases.c   (M2; theme_cases.c exists since M0)
     conformance.c            (M2: spec-example metric, see milestones)
     limits_cases.c, linear_time.c   (M3: fuller limits and scaling tests; fuzz smoke in CTest by default)
     data/                    (spec examples and golden files, plain data)
@@ -47,8 +49,7 @@ shiori/
   README.md
 ```
 
-Files marked M1 or later do not exist until that milestone. In v0.1.0 the block and inline
-passes are the two source files named above, and layout and emission are one pass in
+Files marked M2 or later do not exist until that milestone. Layout and emission are one pass in
 `shiori_wrap.c` (see the pipeline below).
 
 No `tests/fakes/`: Irodori is pure (no I/O, no runtime), so unit tests link the real one.
@@ -64,13 +65,15 @@ All tests are `unit`; see [development.md](development.md#standalone-mode).
         |
    1. sanitize        validate UTF-8, neutralize control chars / escapes / bidi controls
         |
-   2. block pass      line-oriented container + leaf blocks, bounded depth
+   2. block pass      line-oriented containers (quotes, items) + leaf blocks, bounded
+        |             depth, into a flat list of block records and a text arena
+   3. flow            walks the records, builds the margin of every leaf block (quote
+        |             bars, markers, indent), decides the empty lines, collects headings
+   4. inline pass     emphasis / code / links per leaf block, linear time, feeds the layout
         |
-   3. inline pass     emphasis / code / links per leaf block, linear time
+   5. layout          word wrap with hanging indents, widths from irodori_width
         |
-   4. layout          word wrap with hanging indents, widths from irodori_width
-        |
-   5. emit            per-line self-contained styles via irodori_render, OSC 8 closed per line
+   6. emit            per-line self-contained styles via irodori_render, OSC 8 closed per line
         |
  ANSI text in the caller's buffer  (+ optional line offsets / document structure)
 ```
@@ -85,10 +88,16 @@ Design points:
   state. So a style (or hyperlink) that spans a wrapped line break is closed at the end of
   the line and reopened at the start of the next. Lines can then be cut, scrolled, joined
   side by side or placed in a viewport without bleeding.
-- **No AST kept for plain rendering.** Rendering walks bounded parser state in one pass;
-  the document-structure API (M1) additionally records a compact array of outline entries
-  and links. `shiori_render` uses bounded internal allocation, freed before it returns
-  (see [contract.md](contract.md#decisions)); the memory model of a retained document is an open item.
+- **No tree.** The block pass emits a flat list of 16-byte records (leaf blocks and container
+  open / close) over a text arena, so a list can be tight or loose before it is laid out, and
+  every container is handled by an explicit, depth-capped stack (no recursion). The flow walks
+  the records once, the inline pass runs once per leaf block. `shiori_render` uses bounded
+  internal allocation, freed before it returns (see [contract.md](contract.md#decisions)).
+- **The structure API records while it lays out.** `shiori_doc_open` runs the same pipeline with a
+  collector attached: the layout reports the output line of every heading and link as it places
+  them (a heading by its first output line, a link by the line of its first word), so the
+  indexes are exact for the width used, not re-derived. The document owns a copy of the output,
+  a line-offset table, the records and a string pool.
 - **Linear time.** Inline parsing uses delimiter-run stacks with bounded lookback (no
   re-scanning per opener) and bracket handling with explicit caps, so no input has
   quadratic or exponential behavior; this is a tested property (M3).
@@ -99,16 +108,16 @@ Design points:
 
 ## API sketch
 
-Experimental. `shiori_render` and the options / theme types are implemented in v0.1.0; the
-structure API, flags and the highlight hook are still sketches. The detailed contract is in
-[contract.md](contract.md).
+Experimental. `shiori_render`, the options / theme types, the flags `SHIORI_OSC8` /
+`SHIORI_LINK_LIST` and the structure API are implemented in v0.2.0; the highlight hook is still
+a sketch. The detailed contract is in [contract.md](contract.md).
 
 ```c
 typedef struct {
     int                 width;        /* SHIORI_MIN_WIDTH..SHIORI_MAX_WIDTH */
     const ShioriTheme  *theme;        /* NULL = default theme */
     irodori_color_level color_level;  /* Irodori's enum; the caller maps its terminal's level */
-    uint32_t            flags;        /* reserved (0) in v0.1.0; SHIORI_OSC8, ... later */
+    uint32_t            flags;        /* SHIORI_OSC8 | SHIORI_LINK_LIST; more bits later */
 } ShioriOptions;
 
 /* Returns bytes written (excluding the NUL), or a negative error.
@@ -118,7 +127,8 @@ int shiori_render(char *dst, size_t dst_sz,
 ```
 
 Structure for readers (heading outline with line offsets, link table, render to lines):
-`ShioriDoc`, `shiori_doc_*`, see [contract.md](contract.md#public-headers).
+`ShioriDoc`, `shiori_doc_open` / `shiori_doc_close`, `shiori_doc_line*`, `shiori_doc_heading*`,
+`shiori_doc_link*`, see [contract.md](contract.md#document-structure-for-readers).
 
 Code blocks: an optional caller-provided highlight callback returns **style spans** over the
 code text (offset, length, element class), never raw escape strings, so a callback cannot
@@ -145,7 +155,7 @@ inject escapes either.
 |-------|----------|
 | Own parser vs a library | No dependency and full control of limits and sanitization, but conformance has to be earned (and measured) |
 | Subset vs full CommonMark | A bounded, testable subset first; unsupported constructs degrade to readable text |
-| Single-pass render vs full AST | Less memory and simpler code vs. needing a second structure for the document API |
+| Flat block records vs a tree | One array and an explicit stack: no recursion, easy caps and linear time, vs. no random access to the structure (the document API records what readers need while laying out) |
 | Closing styles per line | Safe to scroll / join / cut vs. slightly larger output (a few bytes per styled line) |
 | OSC 8 hyperlinks | Clickable links on capable terminals vs. a new escape sequence that needs strict URL filtering; off by default, link list mode as the fallback |
 | Highlight callback returns spans | Cannot inject escapes vs. the callback must produce offsets instead of ready-made strings |

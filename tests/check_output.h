@@ -7,6 +7,12 @@
  *   - every line is self-contained: its SGR state is closed (ESC[0m) before the
  *     line ends;
  *   - every line is at most `width` columns wide (irodori_width).
+ *
+ * out_check_osc() additionally accepts OSC 8 hyperlinks, and only these:
+ *   ESC ] 8 ; ; URL ESC \ (open) and ESC ] 8 ; ; ESC \ (close), where URL is
+ *   printable ASCII without space, starts with http://, https:// or mailto:
+ *   (any case) and is at most SHIORI_MAX_URL_LEN bytes; links do not nest and
+ *   are closed before the end of their line.
  * Returns NULL when the output is acceptable, otherwise a short reason.
  */
 #ifndef SHIORI_CHECK_OUTPUT_H
@@ -17,11 +23,85 @@
 
 #include <stddef.h>
 
-static inline const char *out_check(const char *s, size_t n, int width)
+static inline int out_prefix_ci(const char *s, size_t n, const char *prefix)
+{
+    size_t k = 0;
+
+    for (; prefix[k] != '\0'; k++) {
+        char c;
+
+        if (k >= n) {
+            return 0;
+        }
+        c = s[k];
+        if (c >= 'A' && c <= 'Z') {
+            c = (char)(c - 'A' + 'a');
+        }
+        if (c != prefix[k]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* s[i] is ESC, s[i + 1] is ']'. Returns the index after the sequence, or 0
+   with *why set. *osc_open is updated. */
+static inline size_t out_check_osc_seq(const char *s, size_t n, size_t i, int *osc_open,
+                                       const char **why)
+{
+    size_t j = i + 2u;
+    size_t u;
+
+    if (j + 3u > n || s[j] != '8' || s[j + 1u] != ';' || s[j + 2u] != ';') {
+        *why = "OSC that is not OSC 8";
+        return 0;
+    }
+    j += 3u;
+    u = j;
+    while (j < n && s[j] != 0x1B) {
+        unsigned char c = (unsigned char)s[j];
+
+        if (c < 0x21u || c > 0x7Eu) {
+            *why = "non-printable byte in an OSC 8 target";
+            return 0;
+        }
+        j++;
+    }
+    if (j + 1u >= n || s[j] != 0x1B || s[j + 1u] != '\\') {
+        *why = "OSC 8 without ST";
+        return 0;
+    }
+    if (j == u) {
+        if (!*osc_open) {
+            *why = "OSC 8 close without open";
+            return 0;
+        }
+        *osc_open = 0;
+    } else {
+        if (*osc_open) {
+            *why = "nested OSC 8";
+            return 0;
+        }
+        if (j - u > (size_t)SHIORI_MAX_URL_LEN) {
+            *why = "OSC 8 target too long";
+            return 0;
+        }
+        if (!out_prefix_ci(s + u, j - u, "http://") && !out_prefix_ci(s + u, j - u, "https://") &&
+            !out_prefix_ci(s + u, j - u, "mailto:")) {
+            *why = "OSC 8 target with a scheme that is not allowed";
+            return 0;
+        }
+        *osc_open = 1;
+    }
+    return j + 2u;
+}
+
+static inline const char *out_check_osc(const char *s, size_t n, int width, int allow_osc)
 {
     size_t i = 0;
     size_t line_start = 0;
     int open = 0;
+    int osc_open = 0;
 
     while (i <= n) {
         unsigned char c = i < n ? (unsigned char)s[i] : (unsigned char)'\n';
@@ -32,6 +112,9 @@ static inline const char *out_check(const char *s, size_t n, int width)
 
             if (open) {
                 return "line ends with an open style";
+            }
+            if (osc_open) {
+                return "line ends with an open hyperlink";
             }
             w = irodori_width(s + line_start, i - line_start);
             if (w < 0) {
@@ -52,6 +135,16 @@ static inline const char *out_check(const char *s, size_t n, int width)
             size_t params_start;
             int is_reset;
 
+            if (allow_osc && j < n && s[j] == ']') {
+                const char *why = NULL;
+                size_t next = out_check_osc_seq(s, n, i, &osc_open, &why);
+
+                if (next == 0u) {
+                    return why;
+                }
+                i = next;
+                continue;
+            }
             if (j >= n || s[j] != '[') {
                 return "escape that is not CSI";
             }
@@ -89,6 +182,11 @@ static inline const char *out_check(const char *s, size_t n, int width)
         i++;
     }
     return NULL;
+}
+
+static inline const char *out_check(const char *s, size_t n, int width)
+{
+    return out_check_osc(s, n, width, 0);
 }
 
 #endif /* SHIORI_CHECK_OUTPUT_H */

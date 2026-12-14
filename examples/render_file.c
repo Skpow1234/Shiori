@@ -1,7 +1,10 @@
 /* Tiny demo: reads a Markdown file and writes its terminal rendering to stdout.
  *
- *   render_file FILE [WIDTH] [none|16|256|true]     (defaults: 80, true)
+ *   render_file FILE [WIDTH] [none|16|256|true] [FLAGS]   (defaults: 80, true)
  *   render_file -   reads the Markdown from stdin
+ *
+ * FLAGS is any text containing "osc8" (SHIORI_OSC8) and / or "list"
+ * (SHIORI_LINK_LIST), for example "osc8,list".
  *
  * Shiori only builds strings; this example reads the file and writes the
  * result. Opening / restoring the terminal is the caller's job, so on an old
@@ -73,7 +76,7 @@ int main(int argc, char **argv)
     int written;
 
     if (argc < 2) {
-        fprintf(stderr, "usage: %s FILE|- [WIDTH] [none|16|256|true]\n", argv[0]);
+        fprintf(stderr, "usage: %s FILE|- [WIDTH] [none|16|256|true] [osc8,list]\n", argv[0]);
         return 2;
     }
     if (argc >= 3) {
@@ -81,6 +84,14 @@ int main(int argc, char **argv)
     }
     if (argc >= 4) {
         opts.color_level = parse_level(argv[3]);
+    }
+    if (argc >= 5) {
+        if (strstr(argv[4], "osc8") != NULL) {
+            opts.flags |= SHIORI_OSC8;
+        }
+        if (strstr(argv[4], "list") != NULL) {
+            opts.flags |= SHIORI_LINK_LIST;
+        }
     }
 
     in = strcmp(argv[1], "-") == 0 ? stdin : fopen(argv[1], "rb");

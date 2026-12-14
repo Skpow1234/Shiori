@@ -141,10 +141,11 @@ static inline ShioriTheme t_marker_theme(void)
 
 /* Render with the marker theme at 16 colors and rewrite every SGR sequence as
    "[params]" (ESC[0m as "[/]"), e.g. "[3]a[/]" is italic a. */
-static inline const char *RM(const char *md, int width)
+static inline const char *RT(const char *md, int width, const ShioriTheme *theme_in,
+                             uint32_t flags)
 {
     static char marked[T_BUF_SIZE];
-    ShioriTheme theme = t_marker_theme();
+    ShioriTheme theme = *theme_in;
     ShioriOptions o = shiori_options_default();
     size_t i;
     size_t n = 0;
@@ -153,6 +154,7 @@ static inline const char *RM(const char *md, int width)
     o.width = width;
     o.theme = &theme;
     o.color_level = IRODORI_COLOR_16;
+    o.flags = flags;
     rc = shiori_render(t_buf, sizeof t_buf, md, strlen(md), &o);
     if (rc < 0) {
         snprintf(marked, sizeof marked, "<ERR %d>", rc);
@@ -179,6 +181,29 @@ static inline const char *RM(const char *md, int width)
     }
     marked[n] = '\0';
     return marked;
+}
+
+static inline const char *RM(const char *md, int width)
+{
+    ShioriTheme theme = t_marker_theme();
+
+    return RT(md, width, &theme, 0u);
+}
+
+/* Render at the given color level with flags (default theme). */
+static inline const char *RF(const char *md, int width, irodori_color_level level, uint32_t flags)
+{
+    ShioriOptions o = shiori_options_default();
+    int rc;
+
+    o.width = width;
+    o.color_level = level;
+    o.flags = flags;
+    rc = shiori_render(t_buf, sizeof t_buf, md, strlen(md), &o);
+    if (rc < 0) {
+        snprintf(t_buf, sizeof t_buf, "<ERR %d>", rc);
+    }
+    return t_buf;
 }
 
 #endif /* SHIORI_TEST_UTIL_H */

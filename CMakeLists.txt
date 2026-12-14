@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(Shiori VERSION 0.1.0 LANGUAGES C)
+project(Shiori VERSION 0.2.0 LANGUAGES C)
 
 include(GNUInstallDirs)
 
@@ -57,8 +57,11 @@ add_library(shiori STATIC
   src/shiori_sanitize.c
   src/shiori_theme.c
   src/shiori_wrap.c
+  src/shiori_link.c
   src/shiori_inline.c
   src/shiori_block.c
+  src/shiori_flow.c
+  src/shiori_doc.c
   src/shiori_render.c)
 add_library(Shiori::shiori ALIAS shiori)
 
@@ -80,7 +83,8 @@ if(SHIORI_BUILD_TESTS)
 
   foreach(test_name
     api_cases sanitize_cases paragraph_cases heading_cases inline_cases
-    wrap_cases theme_cases golden_render hostile_cases mem_cases)
+    wrap_cases theme_cases list_cases quote_cases code_cases rule_cases link_cases doc_cases
+    golden_render hostile_cases mem_cases)
     add_executable(${test_name} tests/${test_name}.c)
     target_link_libraries(${test_name} PRIVATE shiori)
     target_include_directories(${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
