@@ -1,6 +1,7 @@
 # Shiori - Architecture
 
-Nothing below is implemented yet; this is the plan the milestones build towards.
+The M0 parts (v0.1.0) are implemented. Items marked M1 / M2 / M3 below are the plan the later
+milestones build towards.
 
 ## Suggested layout
 
@@ -8,30 +9,33 @@ Nothing below is implemented yet; this is the plan the milestones build towards.
 shiori/
   include/shiori/shiori.h
   src/
-    shiori_internal.h        (M0: internal types, limits, shared helpers)
-    shiori_sanitize.c        (M0: UTF-8 validation, control / escape neutralization)
+    shiori_internal.h        (M0: internal types and helpers)
+    shiori_mem.c             (M0: the single allocation seam; tests replace it to inject failures)
+    shiori_buf.c             (M0: growable buffer with a hard limit)
+    shiori_sanitize.c        (M0: UTF-8 validation, control / escape / bidi neutralization, Unicode classes)
     shiori_block.c           (M0: block structure: paragraphs, headings; M1: lists, quotes, code, rules)
-    shiori_inline.c          (M0: emphasis, strong, code spans; M1: links, images as alt text)
-    shiori_wrap.c            (M0: word wrap, hanging indents; uses irodori_width)
-    shiori_render.c          (M0: shiori_render, line assembly, per-line self-contained styles)
-    shiori_theme.c           (M0: default theme; M2: public themes)
+    shiori_inline.c          (M0: emphasis, strong, code spans, breaks, escapes; M1: links, images as alt text)
+    shiori_wrap.c            (M0: layout: word wrap, styled runs, per-line self-contained styles; uses irodori_width / irodori_truncate / irodori_render)
+    shiori_render.c          (M0: shiori_render and the default options)
+    shiori_theme.c           (M0: default and plain themes, style composition; M2: public themes)
     shiori_doc.c             (M1: document structure: outline, link table, line offsets)
     shiori_table.c           (M2: GFM tables via irodori_join_h / irodori_fit)
     shiori_highlight.c       (M2: highlight callback hook plumbing)
   cmake/Dependencies.cmake   (Irodori fetched by tag, IRODORI_TAG)
   tests/
     test_util.h              (tiny assert helper)
-    sanitize_cases.c         (M0)
-    paragraph_cases.c        (M0)
-    inline_cases.c           (M0)
-    heading_cases.c          (M0)
-    wrap_cases.c             (M0)
+    check_output.h           (M0: output validator: only SGR, valid UTF-8, lines self-contained and within the width)
+    api_cases.c, sanitize_cases.c, paragraph_cases.c, heading_cases.c,
+    inline_cases.c, wrap_cases.c, theme_cases.c   (M0)
     golden_render.c          (M0 onward: goldens at every color level)
+    hostile_cases.c          (M0: table-driven hostile corpus, limits, pathological inputs)
+    mem_cases.c              (M0: allocation-failure injection)
+    shiori_fuzz.c            (M0: opt-in mutation fuzzer, -DSHIORI_BUILD_FUZZ=ON)
     list_cases.c, quote_cases.c, code_cases.c, rule_cases.c, link_cases.c   (M1)
     doc_cases.c              (M1: outline, link table, line offsets)
     table_cases.c, strike_cases.c, task_cases.c, theme_cases.c, highlight_cases.c   (M2)
     conformance.c            (M2: spec-example metric, see milestones)
-    limits_cases.c, linear_time.c, shiori_fuzz.c   (M3)
+    limits_cases.c, linear_time.c   (M3: fuller limits and scaling tests; fuzz smoke in CTest by default)
     data/                    (spec examples and golden files, plain data)
   examples/render_file.c     (manual demo: read a file, write the rendering to stdout)
   docs/
@@ -43,8 +47,9 @@ shiori/
   README.md
 ```
 
-Files marked with a milestone do not exist until that milestone. Today the repo contains
-documentation only; there is no `CMakeLists.txt`, `src/`, `include/` or `tests/`.
+Files marked M1 or later do not exist until that milestone. In v0.1.0 the block and inline
+passes are the two source files named above, and layout and emission are one pass in
+`shiori_wrap.c` (see the pipeline below).
 
 No `tests/fakes/`: Irodori is pure (no I/O, no runtime), so unit tests link the real one.
 `cmake/Dependencies.cmake` declares Irodori only (see [relations.md](relations.md#requires)).
@@ -82,8 +87,8 @@ Design points:
   side by side or placed in a viewport without bleeding.
 - **No AST kept for plain rendering.** Rendering walks bounded parser state in one pass;
   the document-structure API (M1) additionally records a compact array of outline entries
-  and links. Memory model (caller scratch or internal allocation) is an open item in
-  [contract.md](contract.md#open-items).
+  and links. `shiori_render` uses bounded internal allocation, freed before it returns
+  (see [contract.md](contract.md#decisions)); the memory model of a retained document is an open item.
 - **Linear time.** Inline parsing uses delimiter-run stacks with bounded lookback (no
   re-scanning per opener) and bracket handling with explicit caps, so no input has
   quadratic or exponential behavior; this is a tested property (M3).
@@ -94,14 +99,16 @@ Design points:
 
 ## API sketch
 
-Experimental and not implemented. The detailed sketch is in [contract.md](contract.md).
+Experimental. `shiori_render` and the options / theme types are implemented in v0.1.0; the
+structure API, flags and the highlight hook are still sketches. The detailed contract is in
+[contract.md](contract.md).
 
 ```c
 typedef struct {
-    int                 width;        /* target columns (> 0) */
+    int                 width;        /* SHIORI_MIN_WIDTH..SHIORI_MAX_WIDTH */
     const ShioriTheme  *theme;        /* NULL = default theme */
-    irodori_color_level color_level;  /* Irodori's enum; the caller maps Kuchi's level */
-    uint32_t            flags;        /* SHIORI_OSC8, SHIORI_LINK_LIST, SHIORI_PLAIN, ... */
+    irodori_color_level color_level;  /* Irodori's enum; the caller maps its terminal's level */
+    uint32_t            flags;        /* reserved (0) in v0.1.0; SHIORI_OSC8, ... later */
 } ShioriOptions;
 
 /* Returns bytes written (excluding the NUL), or a negative error.

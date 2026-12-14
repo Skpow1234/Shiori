@@ -1,8 +1,17 @@
 # Shiori - Local development
 
-How to build, test and run Shiori locally. **There is no `CMakeLists.txt` yet** (this repo is a
-documentation baseline), so the commands below describe the planned workflow and will start
-working with M0; see [architecture.md](architecture.md) for the planned layout.
+How to build, test and run Shiori locally. The M0 library (v0.1.0) is implemented: the commands
+below build it, run its tests and try the example. See [architecture.md](architecture.md) for
+the layout.
+
+CMake options (all `OFF`/`ON` as shown by default when Shiori is the top-level project):
+
+| Option | Default | Effect |
+|--------|---------|--------|
+| `SHIORI_WARNINGS_AS_ERRORS` | OFF | Treat warnings as errors (`-Werror` / `/WX`); CI turns it on |
+| `SHIORI_BUILD_TESTS` | ON (top level) | Build the unit tests (CTest label `unit`) |
+| `SHIORI_BUILD_EXAMPLES` | ON (top level) | Build `examples/render_file` |
+| `SHIORI_BUILD_FUZZ` | OFF | Build the opt-in mutation fuzzer (CTest label `fuzz`) |
 
 ## Quick start (this repo only)
 
@@ -54,7 +63,7 @@ The authoritative list (kind, minimum version, what it is used for) is in
 [relations.md](relations.md#requires). Shiori requires Irodori, `hard` and linked in `core`.
 
 It is resolved with CMake `FetchContent` by git **tag**, declared in `cmake/Dependencies.cmake`
-(planned file), with one CACHE variable per dependency (`IRODORI_TAG`):
+with one CACHE variable per dependency (`IRODORI_TAG`):
 
 ```cmake
 # cmake/Dependencies.cmake
@@ -66,11 +75,10 @@ FetchContent_Declare(irodori
 FetchContent_MakeAvailable(irodori)   # provides Irodori::irodori
 ```
 
-- **Which tag:** the repo-wide minimum is Irodori v0.3.0 (join / stack, needed by tables in M2).
-  M0 and M1 only need v0.2.0; the default pin for those builds (v0.2.0 or v0.3.0) is an open
-  item in [contract.md](contract.md#open-items).
-- **Bootstrap rule:** until the pinned tag of a dependency exists, the default pin is `main`.
-  This is temporary; switch the default to the tag as soon as it exists.
+- **Which tag:** the default pin is Irodori v0.3.0, the repo-wide minimum (join / stack, needed
+  by tables in M2). M0 itself would also work with v0.2.0; see the decision in
+  [contract.md](contract.md#decisions).
+- **Pin rule:** the default is always an exact `vX.Y.Z` tag, never a branch.
 - **Optional dependencies:** there are none. If added, each would be a separate optional target
   behind `SHIORI_WITH_<DEP>` (default OFF) and fetched only when ON; the core never requires them.
 - Kuchi, Chakai and every other Foundation package are **not** dependencies; there is no Markdown
@@ -84,9 +92,9 @@ Use this only when you change Irodori and Shiori together. Override the fetched 
 a local checkout using CMake's built-in flag, no custom code:
 
 ```powershell
-# native (repos checked out side by side)
+# native (repos checked out in a folder you choose)
 cmake -S . -B build-win -G "MinGW Makefiles" `
-  -DFETCHCONTENT_SOURCE_DIR_IRODORI=../Irodori
+  -DFETCHCONTENT_SOURCE_DIR_IRODORI=/path/to/Irodori
 ```
 
 Inside Podman, mount the folder that contains the checkouts and point at `/work/<Name>`:
@@ -110,7 +118,7 @@ Keep personal overrides in `CMakeUserPresets.json` (gitignored):
       "name": "local-dev",
       "inherits": "default",
       "cacheVariables": {
-        "FETCHCONTENT_SOURCE_DIR_IRODORI": "../Irodori"
+        "FETCHCONTENT_SOURCE_DIR_IRODORI": "/path/to/Irodori"
       }
     }
   ]
@@ -138,7 +146,8 @@ from the pinned Irodori tag; Irodori is pure (no I/O, no runtime), so the unit t
 
 | CTest label | What it covers | Needs |
 |-------------|----------------|-------|
-| `unit` | Planned: sanitizer, paragraph, inline, heading and wrap cases and goldens at each color level (M0); list, quote, code, rule, link and document-structure cases (M1); table, strikethrough, task-list, theme and highlight-hook cases and the conformance run (M2); limits cases, linear-time scaling tests and the fixed-seed fuzz smoke test with the output validator (M3) | No terminal, no network at run time; real Irodori (fetched) |
+| `unit` | M0 (implemented, 10 executables): `api_cases`, `sanitize_cases`, `paragraph_cases`, `heading_cases`, `inline_cases`, `wrap_cases`, `theme_cases`, `golden_render` (none / 16 / 256 / truecolor), `hostile_cases` (table-driven hostile corpus, limits, pathological inputs) and `mem_cases` (allocation-failure injection). Planned: list, quote, code, rule, link and document-structure cases (M1); table, strikethrough, task-list, theme and highlight-hook cases and the conformance run (M2); the rest of M3 | No terminal, no network at run time; real Irodori (fetched) |
+| `fuzz` | Opt-in (`-DSHIORI_BUILD_FUZZ=ON`): deterministic mutation fuzzer over the render path with the output validator (`tests/check_output.h`: only SGR escapes, valid UTF-8, no control / bidi characters, lines self-contained and within the width) | Same as `unit` |
 | `integration` | None planned. There is no upstream behavior to integrate with. A manual check of `examples/render_file.c` in a real terminal is not a CTest test | - |
 
 ```powershell
@@ -150,14 +159,32 @@ option; pass the flags through `CMAKE_C_FLAGS` in the container. The exact-size-
 tests are written to make ASan report any over-read or overflow.
 
 ```powershell
-podman run --rm -v "${PWD}:/work/Shiori" -w /work/Shiori shiori-dev bash -c "cmake -S . -B /tmp/b-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSHIORI_WARNINGS_AS_ERRORS=ON -DCMAKE_C_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer' && cmake --build /tmp/b-asan && ctest --test-dir /tmp/b-asan --output-on-failure"
+podman run --rm -v "${PWD}:/work/Shiori" -w /work/Shiori shiori-dev bash -c "cmake -S . -B /tmp/b-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSHIORI_WARNINGS_AS_ERRORS=ON -DSHIORI_BUILD_FUZZ=ON -DCMAKE_C_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer' && cmake --build /tmp/b-asan && ctest --test-dir /tmp/b-asan --output-on-failure"
 ```
 
-**Fuzz runs:** the CTest fuzz test uses a fixed seed and a small iteration count so it stays fast
-and deterministic. Longer runs are planned through an environment variable (name to be fixed in
-M3, for example `SHIORI_FUZZ_ITERATIONS`) on the sanitizer build.
+The hostile-input set is slow under sanitizers (about half a minute); that is expected.
+
+**Fuzz runs:** `shiori_fuzz` (label `fuzz`, built only with `-DSHIORI_BUILD_FUZZ=ON`) is
+deterministic: a fixed seed and a small iteration count by default. Longer runs use environment
+variables on the sanitizer build, then run the binary directly:
+
+```powershell
+podman run --rm -v "${PWD}:/work/Shiori" -w /work/Shiori shiori-dev bash -c "cmake -S . -B /tmp/b-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSHIORI_BUILD_FUZZ=ON -DCMAKE_C_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all' >/dev/null && cmake --build /tmp/b-asan && SHIORI_FUZZ_ITERATIONS=200000 SHIORI_FUZZ_SEED=7 /tmp/b-asan/shiori_fuzz"
+```
+
+A failing run prints the iteration number and the validator's reason; running again with the
+same `SHIORI_FUZZ_SEED` and `SHIORI_FUZZ_ITERATIONS` reproduces it exactly.
+
+**Try the example:** `render_file FILE|- [WIDTH] [none|16|256|true]` reads a Markdown file (or
+stdin) and prints the rendering:
+
+```powershell
+podman run --rm -v "${PWD}:/work/Shiori" -w /work/Shiori shiori-dev bash -c "cmake -S . -B /tmp/b -G Ninja >/dev/null && cmake --build /tmp/b --target render_file >/dev/null && printf '# Title\n\nSome *emphasis*, **strong** and some words that wrap.\n' | /tmp/b/render_file - 24 16"
+```
 
 **Fakes:** none. There is no upstream behavior to replace, so `tests/fakes/` does not exist.
+(`mem_cases` replaces Shiori's own allocation functions at link time to inject failures; that
+is a test seam, not a fake of upstream behavior.)
 
 | Fake | Replaces upstream behavior | Minimal subset | Path |
 |------|----------------------------|----------------|------|

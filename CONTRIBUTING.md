@@ -24,11 +24,9 @@ podman run --rm -v "${PWD}:/work/Shiori" -w /work/Shiori shiori-dev bash -c "cma
 - If you changed anything that needs a real terminal, run the `integration` tests too
   (`ctest -L integration`).
 - If you touched the parser, the sanitizer, the wrapper or any limit, also run the
-  sanitizer build and the fuzz smoke test described in
+  sanitizer build (`-DSHIORI_BUILD_FUZZ=ON` adds the fuzz test) described in
   [docs/development.md](docs/development.md#standalone-mode).
 - Docs-only changes do not need a build, but tables, links and code fences must stay valid.
-- Until `CMakeLists.txt` exists in this repo, there is nothing to build; the rule starts
-  applying with the first code.
 
 ## Rule 2 - At least 5 unit tests per feature
 

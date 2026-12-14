@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux-gcc:
+    runs-on: ubuntu-latest
+    container: gcc:15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: apt-get update && apt-get install -y --no-install-recommends cmake ninja-build
+      - name: Configure
+        run: cmake -S . -B build-linux -G Ninja -DCMAKE_C_COMPILER=gcc -DSHIORI_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build-linux
+      - name: Test
+        run: ctest --test-dir build-linux -L unit --output-on-failure
+
+  linux-gcc-sanitizers:
+    runs-on: ubuntu-latest
+    container: gcc:15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: apt-get update && apt-get install -y --no-install-recommends cmake ninja-build
+      - name: Configure (ASan + UBSan, fuzz set on)
+        run: >
+          cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER=gcc -DSHIORI_WARNINGS_AS_ERRORS=ON -DSHIORI_BUILD_FUZZ=ON
+          "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+      - name: Build
+        run: cmake --build build-asan
+      - name: Test
+        run: ctest --test-dir build-asan --output-on-failure
+
+  windows-msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build-msvc
+      - name: Build
+        run: cmake --build build-msvc --config Debug
+      - name: Test
+        run: ctest --test-dir build-msvc -C Debug -L unit --output-on-failure

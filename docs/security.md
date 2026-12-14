@@ -3,11 +3,13 @@
 Shiori's input is **untrusted**: README files, chat output, pasted text, files of unknown
 origin. Its output goes to a terminal, which interprets escape sequences. The two big risks
 are therefore (1) the input smuggling terminal control into the output and (2) the input
-exhausting time or memory. Everything below is planned design, not implemented behavior.
+exhausting time or memory. The table below is the design; the
+[Status in v0.1.0](#status-in-v010) section says which defenses exist today and how they are
+verified.
 
 ## Threat model
 
-| Threat | Example | Planned defense |
+| Threat | Example | Defense |
 |--------|---------|-----------------|
 | Escape injection | `ESC[2J`, `ESC]0;title BEL`, OSC 52 (clipboard), DCS / APC strings, 8-bit C1 controls (`0x9B` CSI) inside text, link text, code blocks, image alt text, URLs, table cells | The sanitizer removes or replaces C0 controls (except newline; tab is expanded), DEL, C1 controls (as code points U+0080..U+009F and as raw 8-bit bytes) and ESC **before** parsing and measuring. The only escape sequences in the output are the ones Shiori emits itself |
 | Terminal-state side effects | Cursor movement, screen clear, bell, alternate screen, title change, clipboard write | Same: no input byte can become a control sequence. Output contains only SGR and (optional) OSC 8 |
@@ -37,6 +39,26 @@ exhausting time or memory. Everything below is planned design, not implemented b
   degradation, never undefined behavior.
 - Hardening is a milestone, not a final step: fuzzing, ASan / UBSan soak, pathological-input
   timing tests (M3, see [milestones.md](milestones.md)), but the sanitizer ships with M0.
+
+## Status in v0.1.0
+
+Implemented and verified in M0 (the tests named are CTest executables, see
+[development.md](development.md)):
+
+| Defense | Where | Verified by |
+|---------|-------|-------------|
+| ESC, C0 (except LF; CR / CRLF become LF; tab expands to a multiple of 4 columns), DEL and C1 (U+0080..U+009F, and raw 0x80..0x9F bytes) are replaced by U+FFFD before parsing | `src/shiori_sanitize.c` | `sanitize_cases`, `hostile_cases`, `shiori_fuzz` |
+| Invalid UTF-8 (overlongs, surrogates, truncation, stray continuation bytes): every bad byte becomes U+FFFD | same | `sanitize_cases` |
+| Bidi controls (U+061C, U+200E / U+200F, U+202A..U+202E, U+2066..U+2069) and a leading BOM are removed; U+2028 / U+2029 become spaces | same | `sanitize_cases` |
+| Output has only SGR escapes generated through `irodori_render`; lines are self-contained and within the width | `src/shiori_wrap.c`, `tests/check_output.h` | every render test, `hostile_cases`, `shiori_fuzz` |
+| Input size, line count and output size caps; nesting depth cap; backtick-run cap | `include/shiori/shiori.h` | `api_cases`, `inline_cases`, `hostile_cases` |
+| Bounded internal allocation, every failure reported as `SHIORI_ERR_NOMEM`, nothing leaked | `src/shiori_mem.c` | `mem_cases` (failure injection at every allocation) |
+| Linear-time handling of delimiter runs, backtick runs and very long words | `src/shiori_inline.c`, `src/shiori_wrap.c` | `hostile_cases`, `wrap_cases` (1 MiB inputs run under sanitizers) |
+| ASan + UBSan clean over all unit tests and 600000 fuzz iterations | - | the sanitizer build in [development.md](development.md#standalone-mode) |
+
+Not applicable yet (no such feature exists in v0.1.0): OSC 8 hyperlinks and URL validation (M1),
+table caps (M2), the highlight hook (M2). The formal M3 deliverables (fixed-seed fuzz smoke in
+CTest by default, scaling tests, API freeze review) remain open.
 
 ## Reporting
 

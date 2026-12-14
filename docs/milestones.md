@@ -11,25 +11,29 @@
 
 v1.0.0 = success metrics met and contract declared stable (see [contract.md](contract.md)).
 
-All checkboxes are unchecked: nothing is implemented yet. A box may only be ticked once its
+M0 is implemented and ticked below; M1 and later are unchecked: nothing of them is implemented. A box may only be ticked once its
 feature has its 5 unit tests and they pass (see `CONTRIBUTING.md`).
 
 ### M0 — Paragraphs, emphasis, headings, wrap (release: v0.1.0)
 **Goal:** Render paragraphs with emphasis, strong, code spans and headings into wrapped, styled, sanitized terminal text.
 
 **Deliverables:**
-- [ ] Public header `shiori/shiori.h`: version macros, error codes, `ShioriOptions`, `shiori_render` (size query, all-or-nothing, caller buffer)
-- [ ] Sanitizer: invalid UTF-8, control characters, ESC / C1 / bidi controls neutralized before parsing
-- [ ] Block pass: paragraphs, ATX and setext headings, blank-line handling
-- [ ] Inline pass: emphasis, strong, code spans, hard and soft breaks, backslash escapes
-- [ ] Word wrap to `width` using `irodori_width` (CJK, combining marks, words wider than the line)
-- [ ] Default theme (one `IrodoriStyle` per element) and per-line self-contained styles
-- [ ] Golden tests at each color level (none / 16 / 256 / truecolor)
-- [ ] CMake static library `shiori` / `Shiori::shiori`, `cmake/Dependencies.cmake` (Irodori), `SHIORI_VERSION_*` macros, `examples/render_file.c`
+- [x] Public header `shiori/shiori.h`: version macros, error codes, `ShioriOptions`, `shiori_render` (size query, all-or-nothing, caller buffer)
+- [x] Sanitizer: invalid UTF-8, control characters, ESC / C1 / bidi controls neutralized before parsing
+- [x] Block pass: paragraphs, ATX and setext headings, blank-line handling
+- [x] Inline pass: emphasis, strong, code spans, hard and soft breaks, backslash escapes
+- [x] Word wrap to `width` using `irodori_width` (CJK, combining marks, words wider than the line)
+- [x] Default theme (one `IrodoriStyle` per element) and per-line self-contained styles
+- [x] Golden tests at each color level (none / 16 / 256 / truecolor)
+- [x] CMake static library `shiori` / `Shiori::shiori`, `cmake/Dependencies.cmake` (Irodori), `SHIORI_VERSION_*` macros, `examples/render_file.c`
 
 **Verify:** `ctest -L unit` passes (sanitize, paragraph, inline, heading, wrap cases, goldens at every color level); every rendered line has `irodori_width` <= `width`; `examples/render_file.c` prints a wrapped, styled paragraph.
 
-**Requires:** Irodori >= v0.2.0 (width, render, truncate / pad / fit, degrade).
+**Requires:** Irodori >= v0.2.0 (width, render, truncate / pad / fit, degrade); pinned to v0.3.0 by default.
+
+**Verified (2026-12-14):** 130 unit cases in 10 CTest executables (`api_cases` 17, `sanitize_cases` 17, `paragraph_cases` 16, `heading_cases` 14, `inline_cases` 17, `wrap_cases` 16, `theme_cases` 8, `golden_render` 10, `hostile_cases` 8, `mem_cases` 7) pass with the real Irodori v0.3.0 on Linux gcc 15 in Podman (Debug `-Werror`, Release `-Werror`, and ASan + UBSan with the opt-in fuzzer, 600000 extra fuzz iterations) and with MinGW-w64 gcc on native Windows (`-Werror`). `examples/render_file` prints a wrapped, styled paragraph. Not run yet: the MSVC build (the CI job is its first run) and the GitHub Actions workflow.
+
+
 
 ### M1 — Blocks, links, structure API (release: v0.2.0)
 **Goal:** Cover the common README blocks and links, and expose the structure a reader application needs.

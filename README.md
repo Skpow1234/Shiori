@@ -5,11 +5,13 @@ Markdown-to-terminal rendering library for the Chakai Stack. C17 static library.
 
 Requires: Irodori >= v0.3.0 (M0 and M1 alone: >= v0.2.0).
 
-Provides (planned, nothing is implemented yet): `shiori_render` turns a Markdown subset
-into styled, width-correct, wrapped terminal text (an ANSI string written to a caller
-buffer), and a document-structure API (heading outline, link table, rendered line
+**Status: v0.1.0 (M0), experimental.** Provides `shiori_render`, which turns a Markdown subset
+(paragraphs, headings, emphasis, strong, code spans, breaks, escapes) into styled, width-correct,
+wrapped terminal text (an ANSI string written to a caller buffer). Lists, quotes, code blocks,
+links and tables come in later milestones and are shown as literal text for now. Planned: a
+document-structure API (heading outline, link table, rendered line
 offsets) lets a reader application scroll and jump. Untrusted Markdown never injects
-terminal escapes (see [docs/security.md](docs/security.md); API sketch:
+terminal escapes (see [docs/security.md](docs/security.md); API contract:
 [docs/contract.md](docs/contract.md)).
 
 ## Documentation
@@ -20,7 +22,7 @@ All project documentation lives in [`docs/`](docs/).
 |-----|----------------|
 | [docs/overview.md](docs/overview.md) | What the project is, in/out of scope, summary |
 | [docs/architecture.md](docs/architecture.md) | Suggested layout, pipeline, API sketch, best approaches, tradeoffs |
-| [docs/contract.md](docs/contract.md) | Public headers, versioning, API stability (sketch, not implemented) |
+| [docs/contract.md](docs/contract.md) | Public headers, versioning, API stability, decisions and open items |
 | [docs/relations.md](docs/relations.md) | Requires table, place in the stack and relation to other packages |
 | [docs/tech-stack.md](docs/tech-stack.md) | Language (C17), build, platform and library choices |
 | [docs/milestones.md](docs/milestones.md) | Milestones M0-M3 and success metrics |
@@ -34,8 +36,8 @@ All project documentation lives in [`docs/`](docs/).
 - `Containerfile` - Linux gcc build/test image (Podman or Docker)
 - `CONTRIBUTING.md` - rules: compile and test before pushing; at least 5 unit tests per feature (read it before contributing)
 - `.gitignore` - build directories and local CMake presets
-
-There is no `CMakeLists.txt` and no code yet: this repo currently holds the documentation baseline only.
+- `CMakeLists.txt`, `cmake/`, `include/shiori/`, `src/`, `tests/`, `examples/` - the library, its tests and the demo
+- `.github/workflows/ci.yml` - CI (Linux gcc, sanitizers, Windows MSVC)
 
 ## How to reference these docs
 
@@ -48,4 +50,38 @@ There is no `CMakeLists.txt` and no code yet: this repo currently holds the docu
 
 C17. See [docs/tech-stack.md](docs/tech-stack.md) for details.
 
-Build and run (once code exists): [docs/development.md](docs/development.md) (Podman `Containerfile` included).
+## Quick start
+
+Clone this repo only; Irodori v0.3.0 is fetched by CMake. Build and test in Podman (Linux, gcc 15):
+
+```powershell
+podman build -t shiori-dev -f Containerfile .
+podman run --rm -v "${PWD}:/work/Shiori" -w /work/Shiori shiori-dev bash -c "cmake -S . -B /tmp/b -G Ninja -DSHIORI_WARNINGS_AS_ERRORS=ON && cmake --build /tmp/b && ctest --test-dir /tmp/b --output-on-failure"
+```
+
+Use it from CMake:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(shiori GIT_REPOSITORY https://github.com/Skpow1234/Shiori.git GIT_TAG v0.1.0)
+FetchContent_MakeAvailable(shiori)
+target_link_libraries(app PRIVATE Shiori::shiori)
+```
+
+```c
+#include "shiori/shiori.h"
+
+#include <stdio.h>
+#include <string.h>
+
+const char *md = "# Title\n\nSome *emphasis* and **strong** text.";
+ShioriOptions o = shiori_options_default();
+char out[4096];
+
+o.width = 60;
+int n = shiori_render(out, sizeof out, md, strlen(md), &o);
+if (n >= 0) { puts(out); } /* n < 0: a shiori_status error; out[0] is '\0' */
+```
+
+Try the demo (`render_file FILE|- [WIDTH] [none|16|256|true]`) and the other commands (native Windows,
+sanitizers, fuzzing): [docs/development.md](docs/development.md).
